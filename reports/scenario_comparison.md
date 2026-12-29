@@ -1,5 +1,6 @@
 # シナリオ比較表（v_scenario_comparison）
 
+- 旧 SQL 001/002 の試算です。Storage Lab の時間別 LCOS とは入力・計算式が異なります。
 - 出力日時: 2026-12-29 19:56 JST
 - 前提: WSL側既存PostgreSQL停止・Docker `energy-sim-db` 参照（経済性パラメータは初期比較用ダミー値を含む）
 

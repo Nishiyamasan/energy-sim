@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -49,7 +49,7 @@ def write_csv(rows: list[dict[str, Any]], output_path: Path) -> None:
         return
 
     fieldnames = list(rows[0].keys())
-    with output_path.open("w", newline="", encoding="utf-8") as f:
+    with output_path.open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
@@ -57,12 +57,13 @@ def write_csv(rows: list[dict[str, Any]], output_path: Path) -> None:
 
 def write_markdown(rows: list[dict[str, Any]], output_path: Path) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    now_jst = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M %Z")
+    now_jst = datetime.now(timezone(timedelta(hours=9), "JST")).strftime("%Y-%m-%d %H:%M %Z")
 
     lines: list[str] = [
         "# シナリオ比較表（v_scenario_comparison）",
         "",
         f"- 出力日時: {now_jst}",
+        "- 旧 SQL 001/002 の試算です。Storage Lab の時間別 LCOS とは入力・計算式が異なります。",
         "- 前提: WSL側既存PostgreSQL停止・Docker `energy-sim-db` 参照（経済性パラメータは初期比較用ダミー値を含む）",
         "",
     ]

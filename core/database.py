@@ -12,6 +12,8 @@ SPEC_FIELDS = tuple(f.name for f in fields(StorageSpec))
 HOUR_FIELDS = ("hour", "generation_mw", "demand_mw", "charge_mw", "discharge_mw",
                "soc_mwh", "curtailed_mw", "unmet_mw", "loss_mwh")
 ROOT = Path(__file__).resolve().parents[1]
+ENGINE_VERSION = "1.0"
+PROFILE_NAME = "synthetic_8760_v1"
 
 
 def connect():
@@ -59,7 +61,7 @@ def save_model(name, spec, evidence_type, source, model_id=None):
         return row["id"]
 
 
-def save_experiment(model, spec, rows, summary, profile_name="synthetic_8760_v1"):
+def save_experiment(model, spec, rows, summary, profile_name=PROFILE_NAME):
     snapshot = {**asdict(spec), "name": model["name"], "evidence_type": model["evidence_type"],
                 "source": model["source"],
                 "confidence_tier": {"hypothesis": "hypothesis", "estimate": "estimated",
@@ -69,7 +71,7 @@ def save_experiment(model, spec, rows, summary, profile_name="synthetic_8760_v1"
         experiment_id = conn.execute(
             """INSERT INTO storage_experiments (model_id, model_snapshot, profile_name, engine_version, summary)
                VALUES (%s, %s, %s, %s, %s) RETURNING id""",
-            (model["id"], Jsonb(snapshot), profile_name, "1.0", Jsonb(summary))).fetchone()["id"]
+            (model["id"], Jsonb(snapshot), profile_name, ENGINE_VERSION, Jsonb(summary))).fetchone()["id"]
         with conn.cursor() as cur:
             with cur.copy(f"COPY storage_experiment_hours (experiment_id, {', '.join(HOUR_FIELDS)}) FROM STDIN") as copy:
                 for row in rows:

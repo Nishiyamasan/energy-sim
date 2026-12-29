@@ -7,11 +7,9 @@
 プロジェクトのルートで実行します。既存の `sim/.venv` を使用する例です。
 
 ```powershell
-wsl
-cd /mnt/c/src/energy-sim
-source ./sim/.venv-wsl/bin/activate
 docker compose up -d db
 docker compose ps
+if (!(Test-Path .\sim\.venv\Scripts\python.exe)) { py -m venv sim/.venv }
 & .\sim\.venv\Scripts\python.exe -m pip install -r requirements-lab.txt
 & .\sim\.venv\Scripts\python.exe -m core.migrate
 & .\sim\.venv\Scripts\python.exe -m streamlit run app.py
@@ -25,6 +23,8 @@ docker compose ps
 
 ```bash
 cd /mnt/c/src/energy-sim
+docker compose up -d db
+test -x ./sim/.venv-wsl/bin/python || python3 -m venv sim/.venv-wsl
 ./sim/.venv-wsl/bin/python -m pip install -r requirements-lab.txt
 ./sim/.venv-wsl/bin/python -m core.migrate
 ./sim/.venv-wsl/bin/python -m streamlit run app.py
