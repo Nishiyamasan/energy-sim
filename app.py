@@ -1,6 +1,7 @@
 """Streamlit interface for the energy storage lab."""
 from dataclasses import asdict, replace
 import math
+import os
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -24,6 +25,10 @@ from core.model import (
 st.set_page_config(page_title="Energy Storage Lab", layout="wide")
 st.title("Energy Storage Lab")
 st.caption("貯蔵方式の仮説を登録し、同じ年間プロファイルで比較します。")
+
+READONLY = os.getenv("ENERGY_SIM_READONLY") == "1"
+if READONLY:
+    st.info("公開デモのため保存は無効です。試算と比較は利用できます。")
 
 try:
     models = db.list_models()
@@ -176,7 +181,7 @@ with run_tab:
         show_result(latest)
         with st.expander("結果を保存"):
             st.caption("実行時のモデル値と 8,760 時間分の結果を保存します。モデルを後で更新しても保存済みの値は変わりません。")
-            if st.button("実行結果を確定して保存", key="save_run"):
+            if st.button("実行結果を確定して保存", key="save_run", disabled=READONLY):
                 try:
                     run_id = db.save_experiment(
                         latest["model"], db.spec_from_record(latest["model"]),
@@ -220,7 +225,7 @@ with edit_tab:
                 format_func=evidence_label,
             )
             source = st.text_area("出典・条件", value=model["source"])
-        submitted = st.form_submit_button("モデルを保存")
+        submitted = st.form_submit_button("モデルを保存", disabled=READONLY)
     if submitted:
         try:
             updated = StorageSpec(capacity, charge, discharge, ce, de, loss, capex, opex, price, rate, int(life))
