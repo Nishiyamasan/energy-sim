@@ -9,7 +9,7 @@
 ```powershell
 wsl
 cd /mnt/c/src/energy-sim
-source .venv-wsl/bin/activate
+source ./sim/.venv-wsl/bin/activate
 docker compose up -d db
 docker compose ps
 & .\sim\.venv\Scripts\python.exe -m pip install -r requirements-lab.txt

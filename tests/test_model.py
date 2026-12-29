@@ -1,7 +1,13 @@
 import unittest
 from dataclasses import replace
 
-from core.model import StorageSpec, capital_recovery_factor, simulate, synthetic_year
+from core.model import (
+    StorageSpec,
+    capital_recovery_factor,
+    check_sensitivity_monotonicity,
+    simulate,
+    synthetic_year,
+)
 
 
 class StorageTests(unittest.TestCase):
@@ -39,6 +45,36 @@ class StorageTests(unittest.TestCase):
         expected = (100000 * capital_recovery_factor(0.04, 20) + 1000
                     + summary["charge_mwh"] * 1000 * 10) / (summary["discharge_mwh"] * 1000)
         self.assertAlmostEqual(summary["lcos_jpy_kwh"], expected)
+
+    def test_capex_multiplier_changes_annualized_cost(self):
+        profile = [(10, 0), (0, 4)] * 4380
+        base = simulate(self.spec, profile)[1]
+        low = simulate(replace(self.spec, capex_jpy=self.spec.capex_jpy * 0.6), profile)[1]
+        high = simulate(replace(self.spec, capex_jpy=self.spec.capex_jpy * 1.5), profile)[1]
+        self.assertLess(low["lcos_jpy_kwh"], base["lcos_jpy_kwh"])
+        self.assertLess(base["lcos_jpy_kwh"], high["lcos_jpy_kwh"])
+        expected_delta = (
+            self.spec.capex_jpy * 0.9 * capital_recovery_factor(0.04, 20)
+            / (base["discharge_mwh"] * 1000)
+        )
+        self.assertAlmostEqual(high["lcos_jpy_kwh"] - low["lcos_jpy_kwh"], expected_delta)
+
+    def test_sensitivity_monotonicity_check(self):
+        results = [
+            {"往復効率 (%)": 50, "設備費倍率 (%)": 50, "LCOS (円/kWh)": 30.0},
+            {"往復効率 (%)": 50, "設備費倍率 (%)": 100, "LCOS (円/kWh)": 40.0},
+            {"往復効率 (%)": 80, "設備費倍率 (%)": 50, "LCOS (円/kWh)": 20.0},
+            {"往復効率 (%)": 80, "設備費倍率 (%)": 100, "LCOS (円/kWh)": 30.0},
+        ]
+        self.assertEqual(
+            check_sensitivity_monotonicity(results),
+            {"効率上昇でLCOS非増加": True, "設備費倍率上昇でLCOS非減少": True},
+        )
+        results[-1]["LCOS (円/kWh)"] = 45.0
+        self.assertEqual(
+            check_sensitivity_monotonicity(results),
+            {"効率上昇でLCOS非増加": False, "設備費倍率上昇でLCOS非減少": True},
+        )
 
 
 if __name__ == "__main__":

@@ -61,7 +61,10 @@ def save_model(name, spec, evidence_type, source, model_id=None):
 
 def save_experiment(model, spec, rows, summary, profile_name="synthetic_8760_v1"):
     snapshot = {**asdict(spec), "name": model["name"], "evidence_type": model["evidence_type"],
-                "source": model["source"]}
+                "source": model["source"],
+                "confidence_tier": {"hypothesis": "hypothesis", "estimate": "estimated",
+                                    "measured": "measured"}[model["evidence_type"]],
+                "source_ref": model["source"]}
     with connect() as conn:
         experiment_id = conn.execute(
             """INSERT INTO storage_experiments (model_id, model_snapshot, profile_name, engine_version, summary)

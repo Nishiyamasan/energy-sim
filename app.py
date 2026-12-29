@@ -7,7 +7,14 @@ import psycopg
 import streamlit as st
 
 from core import database as db
-from core.model import StorageSpec, simulate, synthetic_year
+from core.model import (
+    StorageSpec,
+    check_reproducibility,
+    check_sensitivity_monotonicity,
+    simulate,
+    synthetic_year,
+    validate_simulation,
+)
 
 st.set_page_config(page_title="Energy Storage Lab", layout="wide")
 st.title("Energy Storage Lab")
@@ -33,7 +40,15 @@ spec = db.spec_from_record(model)
 profile = synthetic_year()
 run_tab, edit_tab, sweep_tab, history_tab = st.tabs(["実行・結果", "モデル編集", "条件探索", "保存済み比較"])
 
-def show_result(rows, summary):
+
+def canonical_confidence_tier(evidence_type):
+    return {"estimate": "estimated"}.get(evidence_type, evidence_type)
+
+
+def show_result(latest):
+    rows, summary = latest["rows"], latest["summary"]
+    confidence_tier = canonical_confidence_tier(latest["model"]["evidence_type"])
+    source_ref = latest["model"]["source"] or "未記入"
     cols = st.columns(4)
     cols[0].metric("放電量", f'{summary["discharge_mwh"]:,.1f} MWh')
     cols[1].metric("変換・待機損失", f'{summary["loss_mwh"]:,.1f} MWh')
@@ -45,32 +60,66 @@ def show_result(rows, summary):
     frame = pd.DataFrame(rows).set_index("hour")
     week = frame.loc[(start_day - 1) * 24:(start_day + 6) * 24 - 1]
     st.caption("選択した7日間の電力（MW）")
-    st.line_chart(week[["generation_mw", "demand_mw", "charge_mw", "discharge_mw", "unmet_mw"]])
+    power = week[["generation_mw", "demand_mw", "charge_mw", "discharge_mw", "unmet_mw"]]
+    power.columns = ["発電 (MW)", "需要 (MW)", "充電 (MW)", "放電 (MW)", "未供給 (MW)"]
+    st.line_chart(power)
     st.caption("貯蔵量（MWh）")
-    st.line_chart(week[["soc_mwh"]])
+    st.line_chart(week[["soc_mwh"]].rename(columns={"soc_mwh": "貯蔵量 (MWh)"}))
+
+    checks = latest["checks"] + [{
+        "検査": "スナップショット再現性",
+        "合格": latest["reproducible"],
+        "詳細": "保存対象のモデル値から再計算した結果と照合",
+    }]
+    check_frame = pd.DataFrame(checks)
+    st.subheader("自動検証")
+    st.dataframe(check_frame, hide_index=True)
+    check_lines = "\n".join(
+        f"| {row['検査']} | {'合格' if row['合格'] else '不合格'} | {row['詳細']} |"
+        for row in checks
+    )
+    report = (
+        f"# {latest['model']['name']} の実行検証\n\n"
+        f"- confidence_tier: {confidence_tier}\n"
+        f"- source_ref: {source_ref}\n"
+        f"- 時間数: {len(rows):,}\n\n"
+        "| 検査 | 結果 | 詳細 |\n|---|---|---|\n"
+        f"{check_lines}\n"
+    )
+    st.download_button("検証レポートを Markdown で保存", report, "energy_sim_verification.md",
+                       mime="text/markdown")
+    st.download_button("検証結果を CSV で保存", check_frame.to_csv(index=False), "energy_sim_verification.csv",
+                       mime="text/csv")
 
 with run_tab:
     st.subheader(model["name"])
-    st.write(f'根拠区分: {model["evidence_type"]} / 出典: {model["source"] or "未記入"}')
+    st.write(f'confidence_tier: {canonical_confidence_tier(model["evidence_type"])} / '
+             f'source_ref: {model["source"] or "未記入"}')
     st.write(f"往復効率 {spec.charge_efficiency * spec.discharge_efficiency:.1%} / "
              f"容量 {spec.capacity_mwh:g} MWh / 放電出力 {spec.discharge_mw:g} MW")
     if st.button("年間シミュレーションを実行", type="primary"):
         rows, summary = simulate(spec, profile)
-        st.session_state["latest"] = (selected, rows, summary)
-        st.session_state["run_model"] = model.copy()
+        snapshot = model.copy()
+        snapshot_spec = db.spec_from_record(snapshot)
+        st.session_state["latest"] = {
+            "model_id": selected,
+            "model": snapshot,
+            "rows": rows,
+            "summary": summary,
+            "checks": validate_simulation(rows, summary, snapshot_spec),
+            "reproducible": check_reproducibility(snapshot_spec, rows, summary, profile),
+        }
     latest = st.session_state.get("latest")
-    if latest and latest[0] == selected:
-        _, rows, summary = latest
-        show_result(rows, summary)
+    if latest and latest["model_id"] == selected:
+        show_result(latest)
         with st.expander("結果を保存"):
             if st.button("実行結果を確定して保存", key="save_run"):
                 try:
-                    snapshot_model = st.session_state.get("run_model")
-                    if snapshot_model is None:
-                        st.error("モデルを再実行してください。")
-                    else:
-                        run_id = db.save_experiment(snapshot_model, db.spec_from_record(snapshot_model), rows, summary)
-                        st.success(f"実行 ID {run_id} を保存しました。")
+                    run_id = db.save_experiment(
+                        latest["model"], db.spec_from_record(latest["model"]),
+                        latest["rows"], latest["summary"],
+                    )
+                    st.success(f"実行 ID {run_id} を保存しました。")
                 except psycopg.Error as exc:
                     st.error(f"保存できませんでした。{exc}")
 
@@ -89,13 +138,21 @@ with edit_tab:
             loss = st.number_input("時間当たり待機損失率 (0–1未満)", min_value=0.0, max_value=0.9999,
                                    value=spec.standing_loss_per_hour, format="%.6f")
         with b:
-            capex = st.number_input("初期設備費 (円)", min_value=0.0, value=spec.capex_jpy, step=1000000.0)
-            opex = st.number_input("年間運用費 (円)", min_value=0.0, value=spec.opex_jpy_per_year, step=100000.0)
+            capex = st.number_input("初期設備費 CAPEX (円)", min_value=0.0, value=spec.capex_jpy,
+                                    step=1000000.0, format="%.0f", help="入力単位は円です。例: 1億2,000万円 = 120,000,000 円。")
+            opex = st.number_input("年間運用費 OPEX (円/年)", min_value=0.0, value=spec.opex_jpy_per_year,
+                                   step=100000.0, format="%.0f", help="入力単位は円/年です。")
             price = st.number_input("充電電力単価 (円/kWh)", min_value=0.0, value=spec.charging_cost_jpy_kwh)
-            rate = st.number_input("割引率 (0–1など)", min_value=0.0, value=spec.discount_rate, format="%.4f")
-            life = st.number_input("耐用年数", min_value=1, value=int(spec.lifetime_years), step=1)
+            rate = st.number_input("割引率 (年率, 0–1; 0.04 = 4%)", min_value=0.0, max_value=1.0,
+                                   value=spec.discount_rate, format="%.4f")
+            life = st.number_input("耐用年数 (年)", min_value=1, value=int(spec.lifetime_years), step=1)
             types = ["hypothesis", "estimate", "measured"]
-            evidence = st.selectbox("根拠区分", types, index=types.index(model["evidence_type"]))
+            evidence = st.selectbox(
+                "信頼度・根拠区分", types, index=types.index(model["evidence_type"]),
+                format_func=lambda value: {"estimate": "estimated（推定）",
+                                           "measured": "measured（実測）",
+                                           "hypothesis": "hypothesis（仮説）"}[value],
+            )
             source = st.text_area("出典・条件", value=model["source"])
         action = st.radio("保存方法", ["新規登録", "選択中のモデルを更新"])
         submitted = st.form_submit_button("モデルを保存")
@@ -111,7 +168,11 @@ with edit_tab:
 
 with sweep_tab:
     st.subheader("効率と設備費の感度分析")
-    st.caption("往復効率を充電・放電に平方根で等分します。他の条件は選択モデルと同じです。")
+    st.caption(
+        f"往復効率を充電・放電に平方根で等分します（現在値 {spec.charge_efficiency:.1%} / "
+        f"{spec.discharge_efficiency:.1%} の非対称性は感度分析では置き換わります）。"
+        "他の条件は選択モデルと同じです。"
+    )
     rte_range = st.slider("往復効率の範囲 (%)", 1, 100, (30, 90), step=1)
     cost_range = st.slider("設備費倍率の範囲 (%)", 10, 200, (50, 150), step=10)
     if st.button("感度分析を実行"):
@@ -127,6 +188,22 @@ with sweep_tab:
         frame = pd.DataFrame(results)
         st.dataframe(frame.pivot_table(index="往復効率 (%)", columns="設備費倍率 (%)",
                                        values="LCOS (円/kWh)", aggfunc="first"))
+        checks = check_sensitivity_monotonicity(results)
+        check_frame = pd.DataFrame([
+            {"検査": name, "結果": "判定不可" if passed is None else "合格" if passed else "要確認"}
+            for name, passed in checks.items()
+        ])
+        st.subheader("単調性チェック")
+        st.dataframe(check_frame, hide_index=True)
+        st.download_button("感度分析の全結果を CSV で保存", frame.to_csv(index=False),
+                           "energy_sim_sensitivity.csv", mime="text/csv")
+        st.download_button(
+            "感度分析レポートを Markdown で保存",
+            "# 感度分析の検証\n\n" + "\n".join(
+                f"- {row['検査']}: {row['結果']}" for _, row in check_frame.iterrows()
+            ) + "\n",
+            "energy_sim_sensitivity.md", mime="text/markdown",
+        )
 
 with history_tab:
     st.subheader("保存済み実行の比較")
@@ -134,6 +211,13 @@ with history_tab:
         history = db.list_experiments()
         if history:
             records = [{"ID": r["id"], "モデル": r["model_snapshot"]["name"],
+                        "confidence_tier": r["model_snapshot"].get(
+                            "confidence_tier",
+                            canonical_confidence_tier(r["model_snapshot"].get("evidence_type", "")),
+                        ),
+                        "source_ref": r["model_snapshot"].get(
+                            "source_ref", r["model_snapshot"].get("source", ""),
+                        ),
                         "日時": str(r["created_at"]), **r["summary"]} for r in history]
             st.dataframe(pd.DataFrame(records))
         else:
