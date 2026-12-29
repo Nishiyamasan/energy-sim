@@ -2,6 +2,7 @@
 from dataclasses import asdict, replace
 import math
 
+import matplotlib.pyplot as plt
 import pandas as pd
 import psycopg
 import streamlit as st
@@ -88,12 +89,37 @@ def show_result(latest):
     start_day = st.slider("表示開始日", 1, 359, 1, key="chart_day")
     frame = pd.DataFrame(rows).set_index("hour")
     week = frame.loc[(start_day - 1) * 24:(start_day + 6) * 24 - 1]
-    st.caption("選択した7日間の電力（MW）")
-    power = week[["generation_mw", "demand_mw", "charge_mw", "discharge_mw", "unmet_mw"]]
-    power.columns = ["発電 (MW)", "需要 (MW)", "充電 (MW)", "放電 (MW)", "未供給 (MW)"]
-    st.line_chart(power)
+    st.caption("選択した7日間の電力（MW）: 発電 / 需要 / 充電 / 放電 / 未供給")
+    power = week[["generation_mw", "demand_mw", "charge_mw", "discharge_mw", "unmet_mw"]].rename(
+        columns={
+            "generation_mw": "Generation",
+            "demand_mw": "Demand",
+            "charge_mw": "Charge",
+            "discharge_mw": "Discharge",
+            "unmet_mw": "Unmet",
+        }
+    )
+    fig, ax = plt.subplots(figsize=(10, 4))
+    power.plot(ax=ax)
+    ax.set_xlabel("Hour")
+    ax.set_ylabel("Power (MW)")
+    ax.set_xlim(power.index.min(), power.index.max())
+    ax.grid(True, alpha=0.3)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.18), ncol=5, frameon=False)
+    fig.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+
     st.caption("貯蔵量（MWh）")
-    st.line_chart(week[["soc_mwh"]].rename(columns={"soc_mwh": "貯蔵量 (MWh)"}))
+    fig_soc, ax_soc = plt.subplots(figsize=(10, 3))
+    week[["soc_mwh"]].rename(columns={"soc_mwh": "SOC"}).plot(ax=ax_soc, legend=False)
+    ax_soc.set_xlabel("Hour")
+    ax_soc.set_ylabel("SOC (MWh)")
+    ax_soc.set_xlim(week.index.min(), week.index.max())
+    ax_soc.grid(True, alpha=0.3)
+    fig_soc.tight_layout()
+    st.pyplot(fig_soc)
+    plt.close(fig_soc)
 
     checks = latest["checks"] + [{
         "検査": "スナップショット再現性",
