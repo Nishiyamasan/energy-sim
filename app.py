@@ -126,7 +126,7 @@ with sweep_tab:
                                 "LCOS (円/kWh)": summary["lcos_jpy_kwh"]})
         frame = pd.DataFrame(results)
         st.dataframe(frame.pivot_table(index="往復効率 (%)", columns="設備費倍率 (%)",
-                                       values="LCOS (円/kWh)", aggfunc="first"), use_container_width=True)
+                                       values="LCOS (円/kWh)", aggfunc="first"))
 
 with history_tab:
     st.subheader("保存済み実行の比較")
@@ -135,7 +135,7 @@ with history_tab:
         if history:
             records = [{"ID": r["id"], "モデル": r["model_snapshot"]["name"],
                         "日時": str(r["created_at"]), **r["summary"]} for r in history]
-            st.dataframe(pd.DataFrame(records), use_container_width=True)
+            st.dataframe(pd.DataFrame(records))
         else:
             st.info("まだ保存済みの実行はありません。")
     except psycopg.Error as exc:

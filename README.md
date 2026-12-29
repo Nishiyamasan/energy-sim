@@ -7,6 +7,9 @@
 プロジェクトのルートで実行します。既存の `sim/.venv` を使用する例です。
 
 ```powershell
+wsl
+cd /mnt/c/src/energy-sim
+source .venv-wsl/bin/activate
 docker compose up -d db
 docker compose ps
 & .\sim\.venv\Scripts\python.exe -m pip install -r requirements-lab.txt
@@ -51,5 +54,6 @@ cd /mnt/c/src/energy-sim
 ```
 
 DB 統合テストは `ENERGY_SIM_DB_TEST=1` を設定した場合に実行されます。テストの書き込みはロールバックされます。
+Streamlit の画面テストは `ENERGY_SIM_UI_TEST=1` を設定して同じテストコマンドを実行します。どちらも起動済みの DB が必要です。
 
 物理計算と費用計算は `core/model.py`、DB 操作は `core/database.py`、スキーマは `sql/003_storage_lab.sql` にあります。
